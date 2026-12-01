@@ -42,6 +42,7 @@ jobs:
           COPY bot-next/tsconfig.json ./
           COPY bot-next/src ./src
           COPY bot-next/test ./test
+          COPY bot-next/scripts ./scripts
           RUN npm run check && node --import tsx --test test/telegram-tool.test.ts test/telegram-images.test.ts && npm run build
           FROM $BASE
           COPY --from=compiler /candidate/dist/src/main.js /app/dist/src/main.js
@@ -50,7 +51,7 @@ jobs:
           candidate="$PACKAGE_IMAGE:phenogram-$GITHUB_SHA"
           build_context="$directory/context"
           mkdir -p "$build_context"
-          git archive "$GITHUB_SHA" bot-next/package.json bot-next/package-lock.json bot-next/tsconfig.json bot-next/src bot-next/test | tar -x -C "$build_context"
+          git archive "$GITHUB_SHA" bot-next/package.json bot-next/package-lock.json bot-next/tsconfig.json bot-next/src bot-next/test bot-next/scripts | tar -x -C "$build_context"
           docker build --pull --platform linux/amd64 --build-arg BASE="$BASE_IMAGE" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --label "org.opencontainers.image.base.name=$BASE_IMAGE" \
