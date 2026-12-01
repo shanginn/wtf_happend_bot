@@ -1,0 +1,63 @@
+name: Publish WTF Phenogram compatibility image
+
+# Compatibility artifacts are isolated from production release automation.
+on:
+  push:
+    branches: [ codex/wtf-phenogram-dec1 ]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  compatibility-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build only changed transport on exact production base
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE_IMAGE: ghcr.io/shanginn/wtf_happend_bot@sha256:f2d41e9d2d58c3118f0e86f0447de9e08f2fac151a671480ce269a80bba3af8c
+          PACKAGE_IMAGE: ghcr.io/shanginn/wtf_happend_bot
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          directory="$(mktemp -d)"
+          export DOCKER_CONFIG="$directory/docker"
+          cleanup() { rm -rf "$directory"; }
+          trap cleanup EXIT
+          mkdir -p "$DOCKER_CONFIG"
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          unset REGISTRY_TOKEN
+          cat > "$directory/Dockerfile" <<'DOCKERFILE'
+          ARG BASE
+          FROM docker.io/library/node:24.10.0-bookworm-slim@sha256:b8d2197aff9129d16c801a3e3e1b2a873c4946480f5a310f38056df2268c38d9 AS compiler
+          WORKDIR /candidate
+          COPY bot-next/package.json bot-next/package-lock.json ./
+          RUN npm ci --ignore-scripts --no-audit --no-fund
+          COPY bot-next/tsconfig.json ./
+          COPY bot-next/src ./src
+          COPY bot-next/test ./test
+          RUN npm run check && node --import tsx --test test/telegram-tool.test.ts test/telegram-images.test.ts && npm run build
+          FROM $BASE
+          COPY --from=compiler /candidate/dist/src/main.js /app/dist/src/main.js
+          COPY --from=compiler /candidate/dist/src/telegram.js /app/dist/src/telegram.js
+          DOCKERFILE
+          candidate="$PACKAGE_IMAGE:phenogram-$GITHUB_SHA"
+          build_context="$directory/context"
+          mkdir -p "$build_context"
+          git archive "$GITHUB_SHA" bot-next/package.json bot-next/package-lock.json bot-next/tsconfig.json bot-next/src bot-next/test | tar -x -C "$build_context"
+          docker build --pull --platform linux/amd64 --build-arg BASE="$BASE_IMAGE" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.base.name=$BASE_IMAGE" \
+            --file "$directory/Dockerfile" --tag "$candidate" "$build_context"
+          docker run --rm --network none --read-only --tmpfs /tmp "$candidate" node dist/src/verify-runtime.js
+          docker push "$candidate"
+          digest="$PACKAGE_IMAGE@$(docker buildx imagetools inspect "$candidate" --format '{{.Manifest.Digest}}')"
+          [[ "$digest" == "$PACKAGE_IMAGE@sha256:"* ]]
+          printf '%s\n' "$digest" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Candidate digest: %s\n' "$digest"
