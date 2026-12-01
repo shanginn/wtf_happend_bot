@@ -57,7 +57,7 @@ export async function main(): Promise<void> {
   let signingKey: string;
   try { signingKey = readFileSync(keyPath, 'utf8'); }
   catch { signingKey = randomBytes(32).toString('hex'); writeFileSync(keyPath, signingKey, { mode: 0o600, flag: 'wx' }); }
-  const telegram = new Telegram(config.telegramToken);
+  const telegram = new Telegram(config.telegramToken, fetch, process.env.TELEGRAM_API_URL);
   const widgets = new Widgets(store, telegram); widgets.recoverInterrupted();
   const identity = await telegram.call<TelegramUser>('getMe');
   const fingerprint = runtimeFingerprint(process.pid);

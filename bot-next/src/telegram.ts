@@ -44,7 +44,17 @@ export class TelegramError extends Error {
 }
 
 export class Telegram {
-  constructor(private token: string, private request: typeof fetch = fetch) {}
+  private readonly apiOrigin: string;
+  constructor(
+    private token: string,
+    private request: typeof fetch = fetch,
+    apiOrigin: string = 'https://api.telegram.org',
+  ) {
+    this.apiOrigin = apiOrigin.trim().replace(/\/+$/, '');
+    if (!['https://api.telegram.org', 'https://api.phenogram.io'].includes(this.apiOrigin)) {
+      throw new Error('TELEGRAM_API_URL must be the official or Phenogram HTTPS origin');
+    }
+  }
   async call<T>(method: string, payload: Record<string, unknown> = {}, files: readonly TelegramFile[] = []): Promise<T> {
     // Validate the URL component, not the set of methods: new Bot API methods work without a release.
     if (!/^[A-Za-z][A-Za-z0-9]*$/.test(method)) throw new TelegramError('rejected', undefined, 'Invalid Bot API method name');
@@ -62,7 +72,7 @@ export class Telegram {
     }
     let response: Response;
     try {
-      response = await this.request(`https://api.telegram.org/bot${this.token}/${method}`, {
+      response = await this.request(`${this.apiOrigin}/bot${this.token}/${method}`, {
         method: 'POST', ...(typeof requestBody === 'string' ? { headers: { 'content-type': 'application/json' } } : {}), body: requestBody,
         signal: AbortSignal.timeout(method === 'getUpdates' ? 35_000 : method === 'answerPreCheckoutQuery' || method === 'answerWidgetQuery' ? 5_000 : files.length ? 120_000 : 30_000),
       });
@@ -82,7 +92,7 @@ export class Telegram {
     if (file.file_size !== undefined && file.file_size > MAX_IMAGE_BYTES) throw new Error('Image too large');
     // This URL never leaves the host and is never included in model context or logs.
     let response: Response;
-    try { response = await this.request(`https://api.telegram.org/file/bot${this.token}/${file.file_path}`, { signal: AbortSignal.timeout(15_000), redirect: 'error' }); }
+    try { response = await this.request(`${this.apiOrigin}/file/bot${this.token}/${file.file_path}`, { signal: AbortSignal.timeout(15_000), redirect: 'error' }); }
     catch { throw new Error('Image download failed'); }
     if (!response.ok) throw new Error('Image download failed');
     if (!response.body) throw new Error('Image download has no body');

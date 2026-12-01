@@ -85,3 +85,21 @@ test('network uncertainty and interrupted calls are never resubmitted during rep
     assert.equal(db.prepare("SELECT status FROM telegram_calls WHERE id='crashed'").get()!.status, 'unknown');
   } finally { db.close(); }
 });
+
+test('Phenogram origin is used for polling and credential-bearing file access', async () => {
+  const urls: string[] = [];
+  const telegram = new Telegram('private-token', async url => {
+    urls.push(String(url));
+    if (String(url).endsWith('/getUpdates')) return Response.json({ ok: true, result: [] });
+    if (String(url).endsWith('/getFile')) return Response.json({ ok: true, result: { file_path: 'photos/input.png' } });
+    return new Response(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]));
+  }, 'https://api.phenogram.io/');
+  assert.deepEqual(await telegram.updates(1), []);
+  assert.equal((await telegram.image('file-id')).mimeType, 'image/png');
+  assert.deepEqual(urls, [
+    'https://api.phenogram.io/botprivate-token/getUpdates',
+    'https://api.phenogram.io/botprivate-token/getFile',
+    'https://api.phenogram.io/file/botprivate-token/photos/input.png',
+  ]);
+  assert.throws(() => new Telegram('private-token', fetch, 'https://api.phenogram.io.example'), /TELEGRAM_API_URL/);
+});
