@@ -90,7 +90,7 @@
                   },
                   {
                     "name": "PI_MODEL",
-                    "value": "deepseek/deepseek-v4.1-flash"
+                    "value": "nvidia/nemotron-3.5-super-vl:free"
                   },
                   {
                     "name": "JEV_PROVIDER",
@@ -98,7 +98,7 @@
                   },
                   {
                     "name": "JEV_MODEL",
-                    "value": "typesafe/jev-1.14"
+                    "value": "nvidia/nemotron-3.5-super-vl:free"
                   },
                   {
                     "name": "BOT_BUDGET_USD",
@@ -118,7 +118,7 @@
                   },
                   {
                     "name": "SEARCH_PROVIDER",
-                    "value": "openrouter"
+                    "value": "searxng"
                   },
                   {
                     "name": "SEARCH_ENGINES",
@@ -198,7 +198,8 @@
               }
             ],
             "nodeSelector": {
-              "kubernetes.io/arch": "amd64"
+              "kubernetes.io/arch": "amd64",
+              "kubernetes.io/hostname": "home"
             }
           }
         }

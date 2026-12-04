@@ -123,7 +123,7 @@ export async function main(): Promise<void> {
     const canShowSource = (source: TelegramMessage) => String(source.chat.id) === item.chat && source.message_id > floor && !memory.isSourceForgotten(item.chat, `${item.chat}:${source.message_id}`);
     const history = store.conversationEvents(item.chat, item.id).filter(event => canShowSource(event.message)).map(event => ({ ...event, message: withWidgetState(store, event.message) }));
     const recent = history.map(event => projectMessage(event.message, canShowSource));
-    const explicit = message.reply_to_message?.from?.id === identity.id || Boolean(identity.username && text.toLowerCase().includes(`@${identity.username.toLowerCase()}`)) || command === 'wtf';
+    const explicit = message.chat.type === 'private' || message.reply_to_message?.from?.id === identity.id || Boolean(identity.username && text.toLowerCase().includes(`@${identity.username.toLowerCase()}`)) || command === 'wtf';
     const decision = item.decision ? JSON.parse(item.decision) as AttentionDecision : await jev.decide({ eventId: String(item.id), chatId: item.chat, explicit, recent,
       botName: identity.username ?? identity.first_name ?? 'bot', now: Date.now(), lastSpokeAt: Number(store.get(`spoke:${item.chat}`) ?? 0) });
     store.decide(item.id, decision);
@@ -176,7 +176,7 @@ export async function main(): Promise<void> {
   };
   let backgroundError: unknown;
   const worker = background().catch(error => { backgroundError = error; stopped = true; });
-  console.log(`Bot started: @${identity.username}. Model ${config.provider}/${config.model}. Chats: ${config.chats ? config.chats.length + ' configured' : 'automatic'}. Jev: ${config.jevProvider}/${config.jevModel}.`);
+  console.log(`Bot started: @${identity.username}. Model ${config.provider}/${config.model}. Chats: ${config.chats ? config.chats.length + ' configured' : 'automatic'}. Attention: ${config.jevProvider}/${config.jevModel}.`);
   try {
     while (!stopped) {
       try {

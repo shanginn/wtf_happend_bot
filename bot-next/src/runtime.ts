@@ -14,6 +14,7 @@ import type { Media } from './media.js';
 import type { Stars } from './stars.js';
 import type { Store } from './store.js';
 import { budgetedModels, modelQuote, inputCeiling, PROBE_INPUT_CEILING } from './model-budget.js';
+import { freeOptions, FREE_MODEL } from './free-openrouter.js';
 import type { Telegram } from './telegram.js';
 import { telegramTool } from './telegram-tool.js';
 import { widgetChatGuidance, widgetCheckTool, widgetInstructions } from './widget-format.js';
@@ -130,10 +131,13 @@ export class Runtime {
         const registry = createRegistry();
         registry.install(defineExtension({ name: 'chat', sections: [section('personality', () => basePrompt), section('telegram-widgets', () => `${widgetInstructions}\n${widgetChatGuidance(chat)}`)], tools: this.tools(chat, sessionKey) }));
         const harness = await Harness.open(storage, {
-          models: budgetedModels(this.models, this.options.budget, chat), registry,
+          models: budgetedModels(this.models, this.options.budget, chat,
+            this.options.provider === 'openrouter' && this.options.model === FREE_MODEL), registry,
           settings: { stream: { maxRetries: 0, timeoutMs: 90_000 }, retry: { maxRetries: 0 }, toolExecution: 'sequential' },
         }, context);
-        await harness.root(context, { agent: { model: { provider: this.options.provider, modelId: this.options.model }, maxTurns: 8 } });
+        // root() only applies initial options when creating a conversation.
+        const root = await harness.root(context);
+        await root.configure({ model: { provider: this.options.provider, modelId: this.options.model }, maxTurns: 8 }, context);
         harness.resume(); return harness;
       })();
       this.sessions.set(sessionKey, pending);
@@ -210,7 +214,7 @@ export class Runtime {
     const models = new Proxy(this.models, { get: (target, key) => {
       if (key === 'streamSimple') return ((model, messages, options) => {
         if (inputCeiling(messages) > PROBE_INPUT_CEILING) throw new Error('Isolated probe exceeds its reserved input ceiling');
-        return target.streamSimple(model, messages, { ...options, maxTokens: 4096, maxRetries: 0 });
+        return target.streamSimple(model, messages, { ...options, ...freeOptions(model, messages), maxTokens: 4096, maxRetries: 0 });
       }) satisfies Models['streamSimple'];
       const value: unknown = Reflect.get(target, key); return typeof value === 'function' ? value.bind(target) : value;
     } });

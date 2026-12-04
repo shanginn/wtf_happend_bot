@@ -94,12 +94,17 @@ test('release requires a CI digest and always stages zero replicas before a real
   assert.equal(value.candidate.spec.template.spec.containers[0]!.imagePullPolicy, 'IfNotPresent');
   assert.equal(value.check.spec.backoffLimit, 0, 'an unknown paid preflight must not retry automatically');
 });
-test('CI selects OpenRouter search in bot and preflight while retaining scoped access to optional legacy SearXNG', () => {
+test('CI selects only free OpenRouter routes and scoped SearXNG search for both bot and preflight', () => {
   const resources = template(), release = plan();
   for (const container of [release.candidate.spec.template.spec.containers[0]!, (release.check.spec.template as Deployment['spec']['template']).spec.containers[0]!]) {
     assert.ok((container.env as { name: string; value?: string }[]).some(entry => entry.name === 'SEARCH_BASE_URL' && entry.value === 'http://wtf-happend-bot-searxng:8080'));
     assert.ok((container.env as { name: string; value?: string }[]).some(entry => entry.name === 'SEARCH_ENGINES' && entry.value === 'bing'));
-    assert.ok((container.env as { name: string; value?: string }[]).some(entry => entry.name === 'SEARCH_PROVIDER' && entry.value === 'openrouter'));
+    const env = Object.fromEntries((container.env as { name: string; value?: string }[]).map(e => [e.name, e.value]));
+    assert.equal(env.SEARCH_PROVIDER, 'searxng');
+    assert.equal(env.PI_MODEL, 'nvidia/nemotron-3.5-super-vl:free');
+    assert.equal(env.JEV_MODEL, env.PI_MODEL);
+    assert.equal(env.PI_PROVIDER, 'openrouter');
+    assert.equal(env.JEV_PROVIDER, env.PI_PROVIDER);
   }
   const egress = resources.find(r => r.kind === 'NetworkPolicy' && r.metadata.name === TARGET)!.spec.egress as { to?: { podSelector?: { matchLabels: Record<string, string> } }[]; ports: { port: number; protocol: string }[] }[];
   const search = egress.find(rule => rule.to?.some(to => to.podSelector?.matchLabels.service === 'searxng'))!;

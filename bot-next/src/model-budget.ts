@@ -3,6 +3,7 @@ import type { Models } from '@earendil-works/pi-ai/models';
 import type { Api, Model, Context, AssistantMessage, AssistantMessageEventStream as Stream } from '@earendil-works/pi-ai';
 import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream';
 import type { Budget } from './budget.js';
+import { freeOptions, isFreeModel } from './free-openrouter.js';
 
 export const PROBE_INPUT_CEILING = 32768;
 /** Text uses a deliberately loose UTF-8 byte bound plus protocol overhead; images reserve the full window. */
@@ -16,6 +17,10 @@ export function modelQuote(model: Model<Api>, maxOutput = 4096, inputTokens = mo
   const outputs = prices.map(p => p.output);
   if ([...rates, ...outputs].some(n => !Number.isFinite(n) || n < 0)) throw new Error('Model has no valid price');
   const quote = Math.ceil(Math.min(model.contextWindow, inputTokens) * Math.max(...rates) + Math.min(maxOutput, model.maxTokens) * Math.max(...outputs));
+  if (isFreeModel(model)) {
+    if (quote !== 0 || rates.some(Boolean) || outputs.some(Boolean)) throw new Error('Free model price changed');
+    return 0;
+  }
   if (!Number.isSafeInteger(quote) || quote <= 0) throw new Error('A priced model is required');
   return quote;
 }
@@ -26,7 +31,7 @@ export function failureMessage(model: Model<Api>, message: string): AssistantMes
 }
 
 /** Intercepts all model requests, including background compaction. Unknown bills remain reserved. */
-export function budgetedModels(models: Models, budget: Budget, chatId: string): Models {
+export function budgetedModels(models: Models, budget: Budget, chatId: string, freeOnly = false): Models {
   const wrap = (model: Model<Api>, modelContext: Context, start: () => Stream): Stream => {
     const output = new AssistantMessageEventStream();
     const id = `model:${randomUUID()}`;
@@ -34,7 +39,10 @@ export function budgetedModels(models: Models, budget: Budget, chatId: string): 
       output.push({ type: 'error', reason: 'error', error: failureMessage(model, 'Configured model does not support image input') });
       return output;
     }
-    try { budget.reserve(id, chatId, modelQuote(model, 4096, inputCeiling(modelContext))); }
+    try {
+      if (freeOnly && !isFreeModel(model)) throw new Error('Paid model disabled');
+      budget.reserve(id, chatId, modelQuote(model, 4096, inputCeiling(modelContext)));
+    }
     catch {
       output.push({ type: 'error', reason: 'error', error: failureMessage(model, 'Model budget unavailable') });
       return output;
@@ -62,10 +70,14 @@ export function budgetedModels(models: Models, budget: Budget, chatId: string): 
   };
   return new Proxy(models, {
     get(target, property) {
-      if (property === 'streamSimple') return ((model, context, options) => wrap(model, context, () => target.streamSimple(model, context, { ...options, maxTokens: 4096, maxRetries: 0 }))) satisfies Models['streamSimple'];
-      if (property === 'completeSimple') return ((model, context, options) => wrap(model, context, () => target.streamSimple(model, context, { ...options, maxTokens: 4096, maxRetries: 0 })).result()) satisfies Models['completeSimple'];
-      if (property === 'stream') return ((model, context, options) => wrap(model, context, () => target.stream(model, context, { ...options, maxTokens: 4096, maxRetries: 0 } as NonNullable<typeof options>))) satisfies Models['stream'];
-      if (property === 'complete') return ((model, context, options) => wrap(model, context, () => target.stream(model, context, { ...options, maxTokens: 4096, maxRetries: 0 } as NonNullable<typeof options>)).result()) satisfies Models['complete'];
+      const simple: Models['streamSimple'] = (model, context, options) => wrap(model, context, () =>
+        target.streamSimple(model, context, { ...options, ...freeOptions(model, context), maxTokens: 4096, maxRetries: 0 }));
+      const stream: Models['stream'] = (model, context, options) => wrap(model, context, () =>
+        target.stream(model, context, { ...options, ...freeOptions(model, context), maxTokens: 4096, maxRetries: 0 } as NonNullable<typeof options>));
+      if (property === 'streamSimple') return simple;
+      if (property === 'completeSimple') return ((...args) => simple(...args).result()) satisfies Models['completeSimple'];
+      if (property === 'stream') return stream;
+      if (property === 'complete') return ((...args) => stream(...args).result()) satisfies Models['complete'];
       if (['classify', 'generateImages', 'streamDeferred', 'fetchDeferred'].includes(String(property))) return () => { throw new Error('Use budgeted host tools'); };
       const value: unknown = Reflect.get(target, property);
       return typeof value === 'function' ? value.bind(target) : value;

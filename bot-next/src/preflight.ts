@@ -25,7 +25,7 @@ try {
   console.log(JSON.stringify({ phase: 'isolated-skill', ok: true }));
   const search = createSearch(config, budget, store);
   if (search) {
-    const found = await search.search({ query: 'официальная документация SearXNG', limit: 3 }, { id: `preflight:search:${randomUUID()}`, chat: 'preflight' });
+    const found = await search.search({ query: 'site:docs.searxng.org SearXNG documentation', limit: 10 }, { id: `preflight:search:${randomUUID()}`, chat: 'preflight' });
     if (!found.results.length) throw new Error('Internet search returned no startup-check results');
     if (!found.results.some(result => new URL(result.url).hostname === 'docs.searxng.org')) throw new Error('Ordinary search did not return the requested official documentation');
     console.log(JSON.stringify({ phase: 'internet-search', ok: true, provider: config.searchProvider, results: found.results.length }));
@@ -36,8 +36,8 @@ try {
   const decision = await new Jev(config.jevKey, config.jevModel, budget, fetch, config.jevProvider).decide({
     eventId: `preflight:${randomUUID()}`, chatId: 'preflight', explicit: true, recent: [{ text: '@wtf_happend_bot привет, ответь пожалуйста' }],
     botName: 'wtf_happend_bot', now: Date.now() });
-  if (decision.fallback) throw new Error('Jev check fell back');
-  console.log(JSON.stringify({ phase: 'jev', ok: true, model: decision.model }));
+  if (decision.fallback) throw new Error('Attention check fell back');
+  console.log(JSON.stringify({ phase: 'attention', ok: true, model: decision.model }));
   const operation = `preflight:model:${randomUUID()}`, allowance = runtime.quote();
   budget.reserve(operation, 'preflight', allowance);
   const probe = await runtime.probe('Изолированная проверка запуска. Ответь ровно: Готов к работе.', allowance);

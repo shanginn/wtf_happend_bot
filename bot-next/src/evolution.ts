@@ -53,8 +53,9 @@ export class Harness2Runner {
   async run(request: EvolutionRequest, callbacks: EvolutionCallbacks): Promise<EvolutionResult> {
     validateHarness(request.base);
     integer(request.maximumCalls, 'evolution call limit', 1);
-    integer(request.maximumCostMicros, 'evolution budget', 1);
-    integer(request.perCallMaximumMicros, 'call budget', 1);
+    integer(request.maximumCostMicros, 'evolution budget');
+    integer(request.perCallMaximumMicros, 'call budget');
+    if ((request.maximumCostMicros === 0) !== (request.perCallMaximumMicros === 0)) throw new Error('Inconsistent free run limits');
     if (request.timeoutMs !== undefined) integer(request.timeoutMs, 'evolution deadline', 1);
     if (!request.taskId || request.taskId.length > 200 || !request.prompt || request.prompt.length > 64_000) throw new Error('Invalid evolution task');
     const k = request.k ?? 1;

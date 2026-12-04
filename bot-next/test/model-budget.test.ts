@@ -9,6 +9,36 @@ import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import { Harness, MemoryStorage, createRegistry } from '@earendil-works/pi-durable';
 import { Budget } from '../src/budget.js';
 import { budgetedModels, modelQuote, inputCeiling } from '../src/model-budget.js';
+import { FREE_MODEL, freeOptions } from '../src/free-openrouter.js';
+import { builtinModels } from '@earendil-works/pi-ai/providers/all';
+import { readConfig } from '../src/config.js';
+
+test('free-only route checks SDK pricing, removes incompatible reasoning, and never sends images to text-only providers', async () => {
+  const model = builtinModels().getModel('openrouter', FREE_MODEL)!;
+  assert.equal(modelQuote(model), 0);
+  assert.throws(() => modelQuote({ ...model, cost: { ...model.cost, output: 1 } }), /price changed/);
+  assert.throws(() => modelQuote({ ...model, id: 'unknown:free' }), /priced model/);
+  for (const image of [true, false]) {
+    const opts = freeOptions(model, { messages: [{ role: 'user', timestamp: 1, content: image ? [{ type: 'image', mimeType: 'image/png', data: 'YQ==' }] : 'test' }] });
+    const body = opts.onPayload!({ reasoning: { effort: 'none' }, model: 'old', tools: ['test'] });
+    assert.equal('reasoning' in body, false);
+    assert.equal(body.model, FREE_MODEL);
+    assert.equal(body.models[0], FREE_MODEL);
+    assert.ok(body.models.every(id => id.endsWith(':free')));
+    assert.equal(body.models.some(id => id.includes('flint')), !image);
+    assert.deepEqual(body.provider.max_price, { prompt: 0, completion: 0 });
+  }
+  const db = new DatabaseSync(':memory:');
+  try {
+    const f = modelsFixture(), guard = budgetedModels(f.models, new Budget(db, 10_000_000), 'chat', true);
+    assert.equal((await guard.completeSimple(f.model, { messages: [] })).stopReason, 'error');
+    assert.equal(f.provider.state.callCount, 0);
+  } finally { db.close(); }
+  const env = { PI_PROVIDER: 'openrouter', PI_MODEL: FREE_MODEL, OPENROUTER_API_KEY: 'offline', TELEGRAM_BOT_TOKEN: 'test', BOT_BUDGET_USD: '1' };
+  assert.equal(readConfig(env).jevModel, FREE_MODEL);
+  assert.throws(() => readConfig({ ...env, JEV_MODEL: 'typesafe/jev-1.14' }), /Free profile/);
+  assert.throws(() => readConfig({ ...env, SEARCH_PROVIDER: 'openrouter' }), /Free profile/);
+});
 
 function modelsFixture() {
   const provider = fauxProvider({ provider: 'offline', api: 'offline', models: [{ id: 'test', contextWindow: 128_000, maxTokens: 4096, cost: { input: 0.1, output: 0.2, cacheRead: 0.01, cacheWrite: 0.1 } }] });

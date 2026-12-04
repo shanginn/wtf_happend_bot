@@ -2,9 +2,35 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { Budget } from '../src/budget.js';
+import { FREE_MODEL } from '../src/free-openrouter.js';
 import { chooseReply, Jev, type AttentionState } from '../src/attention.js';
 
 const state: AttentionState = { chatId: 'chat', explicit: false, recent: [{ text: 'hello' }], botName: 'bot', now: 1_000_000 };
+
+test('free attention skips explicit calls, caches group decisions, rejects bad scores and never reserves dollars', async () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    let calls = 0;
+    const budget = new Budget(db, 0);
+    const client = new Jev('offline', FREE_MODEL, budget, async (url, init) => {
+      calls++;
+      assert.equal(url, 'https://openrouter.ai/api/v1/chat/completions');
+      const request = JSON.parse(String(init?.body));
+      assert.equal(request.models[0], FREE_MODEL);
+      assert.deepEqual(request.provider.max_price, { prompt: 0, completion: 0 });
+      const content = JSON.stringify({ addressed: calls === 1 ? 0.85 : 5, continuation: 0, useful: 0, intrusive: 0.1 });
+      return Response.json({ choices: [{ message: { content } }], usage: { cost: 0 } });
+    }, 'openrouter');
+    assert.equal((await client.decide({ ...state, explicit: true })).reply, true);
+    assert.equal(calls, 0);
+    const input = { ...state, eventId: '42' };
+    assert.equal((await client.decide(input)).reply, true);
+    assert.equal((await client.decide(input)).reply, true);
+    assert.equal(calls, 1);
+    assert.equal((await client.decide({ ...input, eventId: '43' })).reply, false);
+    assert.equal(budget.balance().spentMicros + budget.balance().reservedMicros, 0);
+  } finally { db.close(); }
+});
 const answers = (addressed: number) => Object.fromEntries(['addressed', 'continuation', 'useful', 'intrusive'].map(key => [key, { type: 'noul', noul: key === 'addressed' ? addressed : 0 }]));
 
 test('Jev uses OpenRouter System One with the same account while preserving typed decisions and accounting', async () => {

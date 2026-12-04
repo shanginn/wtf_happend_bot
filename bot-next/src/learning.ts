@@ -138,11 +138,11 @@ export class Learning {
     }
     const previous = this.skills.current(chat);
     const base = previous?.tree ?? starter;
-    const quote = integer(runtime.quote(), 'model quote', 1);
+    const quote = integer(runtime.quote(), 'model quote');
     const configuredCap = integer(this.options.maximumCostMicros ?? Math.floor(Number(process.env.EVOLUTION_MAX_USD ?? 2) * 1e6), 'evolution cap', 1);
     const fraction = this.options.budgetFraction ?? 0.1;
     if (!Number.isFinite(fraction) || fraction <= 0 || fraction > 1) throw new Error('Invalid evolution budget fraction');
-    const cap = Math.min(Math.floor(this.budget.balance().availableMicros * fraction), configuredCap);
+    const cap = quote === 0 ? 0 : Math.min(Math.floor(this.budget.balance().availableMicros * fraction), configuredCap);
     // Real k=1 engine: 4 rollouts + 3 editors + selector + reflection = 9 calls.
     // Keep 1 fixture-author call + 6 blind responses + 1 judge call in the SAME cap.
     const evaluationAllowance = 8 * quote;

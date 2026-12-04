@@ -169,7 +169,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       writeFileSync(resolve(directory, 'previous.json'), JSON.stringify(snapshot), { mode: 0o600 });
     });
     console.log(`Released @wtf_happend_bot: ${image}`);
-    if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Released **@wtf_happend_bot** on DeepSeek V4.1 Flash.\n\nImage: \`${image}\`\n\nCommit: \`${revision}\`\n`);
+    if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Released **@wtf_happend_bot**.\n\nImage: \`${image}\`\n\nCommit: \`${revision}\`\n`);
   } catch (error) {
     console.error(error instanceof Error ? error.message : 'Production release failed');
     if (error instanceof Error && error.cause instanceof Error) console.error(error.cause.message);

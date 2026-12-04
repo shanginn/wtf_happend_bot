@@ -39,9 +39,28 @@ async function fixture() {
   const stars = new Stars(db, { signingKey: 'x'.repeat(32), botId: 'offline' });
   const options = { directory, provider: 'offline', model: 'test', models, memory, store, budget, stars };
   const runtimes: Runtime[] = [];
-  return { directory, provider, memory, store, budget, create(telegram?: Telegram, search?: SearchClient) { const runtime = new Runtime({ ...options, telegram, search }); runtimes.push(runtime); return runtime; },
+  return { directory, provider, memory, store, budget, options, create(telegram?: Telegram, search?: SearchClient) { const runtime = new Runtime({ ...options, telegram, search }); runtimes.push(runtime); return runtime; },
     async close() { for (const runtime of runtimes) await runtime.close(); db.close(); await rm(directory, { recursive: true, force: true }); } };
 }
+
+test('existing chat takes the configured replacement model without replaying the old turn', async () => {
+  const f = await fixture();
+  try {
+    f.provider.setResponses([fauxAssistantMessage('Привет!')]);
+    const first = f.create();
+    await first.respond('-100', 'update:1', 'Привет');
+    await first.close();
+    const next = fauxProvider({ provider: 'offline', api: 'offline', models: [{ ...f.provider.getModel(), id: 'replacement' }] });
+    next.setResponses([fauxAssistantMessage('Я здесь!')]);
+    const models = createModels(); models.setProvider(next.provider);
+    const restarted = new Runtime({ ...f.options, model: 'replacement', models });
+    try {
+      assert.equal(await restarted.respond('-100', 'update:2', 'Ты здесь?'), 'Я здесь!');
+      assert.equal(next.state.callCount, 1);
+      assert.equal(f.provider.state.callCount, 1);
+    } finally { await restarted.close(); }
+  } finally { await f.close(); }
+});
 
 test('official Pi Durable responds and reuses persisted root and submission after restart', { timeout: 10_000 }, async () => {
   const f = await fixture();
