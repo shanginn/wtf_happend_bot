@@ -90,7 +90,7 @@
                   },
                   {
                     "name": "PI_MODEL",
-                    "value": "nvidia/nemotron-3.5-super-vl:free"
+                    "value": "google/gemma-4-31b-it:free"
                   },
                   {
                     "name": "JEV_PROVIDER",
@@ -98,7 +98,7 @@
                   },
                   {
                     "name": "JEV_MODEL",
-                    "value": "nvidia/nemotron-3.5-super-vl:free"
+                    "value": "google/gemma-4-31b-it:free"
                   },
                   {
                     "name": "BOT_BUDGET_USD",

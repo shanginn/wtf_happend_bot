@@ -101,7 +101,7 @@ test('CI selects only free OpenRouter routes and scoped SearXNG search for both 
     assert.ok((container.env as { name: string; value?: string }[]).some(entry => entry.name === 'SEARCH_ENGINES' && entry.value === 'bing'));
     const env = Object.fromEntries((container.env as { name: string; value?: string }[]).map(e => [e.name, e.value]));
     assert.equal(env.SEARCH_PROVIDER, 'searxng');
-    assert.equal(env.PI_MODEL, 'nvidia/nemotron-3.5-super-vl:free');
+    assert.equal(env.PI_MODEL, 'google/gemma-4-31b-it:free');
     assert.equal(env.JEV_MODEL, env.PI_MODEL);
     assert.equal(env.PI_PROVIDER, 'openrouter');
     assert.equal(env.JEV_PROVIDER, env.PI_PROVIDER);
