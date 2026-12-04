@@ -35,9 +35,8 @@ test('free-only route checks SDK pricing, removes incompatible reasoning, and ne
     assert.equal(f.provider.state.callCount, 0);
   } finally { db.close(); }
   const env = { PI_PROVIDER: 'openrouter', PI_MODEL: FREE_MODEL, OPENROUTER_API_KEY: 'offline', TELEGRAM_BOT_TOKEN: 'test', BOT_BUDGET_USD: '1' };
-  assert.equal(readConfig(env).jevModel, FREE_MODEL);
-  assert.throws(() => readConfig({ ...env, JEV_MODEL: 'typesafe/jev-1.14' }), /Free profile/);
-  assert.throws(() => readConfig({ ...env, SEARCH_PROVIDER: 'openrouter' }), /Free profile/);
+  assert.equal(readConfig(env).jevModel, 'typesafe/jev-1.14');
+  assert.throws(() => readConfig({ ...env, SEARCH_PROVIDER: 'openrouter' }), /Free replies/);
 });
 
 function modelsFixture() {

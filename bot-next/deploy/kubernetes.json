@@ -98,7 +98,7 @@
                   },
                   {
                     "name": "JEV_MODEL",
-                    "value": "google/gemma-4-31b-it:free"
+                    "value": "typesafe/jev-1.14"
                   },
                   {
                     "name": "BOT_BUDGET_USD",
