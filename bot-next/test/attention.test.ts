@@ -5,6 +5,37 @@ import { Budget } from '../src/budget.js';
 import { chooseReply, Jev, type AttentionState } from '../src/attention.js';
 
 const state: AttentionState = { chatId: 'chat', explicit: false, recent: [{ text: 'hello' }], botName: 'bot', now: 1_000_000 };
+
+test('Jev evaluates the exact edited question once even without a Telegram mention', async () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    const current = { text: 'бот как перевести часы?' };
+    const later = { text: 'Он вчера писал «бот помоги»' };
+    let body = '';
+    const jev = new Jev('offline', 'typesafe/jev-1.14', new Budget(db, 10_000), async (_, init) => {
+      body = String(init?.body);
+      return Response.json({ answers: answers(0.97), usage: { input_tokens: 150 } });
+    }, 'openrouter');
+    const decision = await jev.decide({ ...state, recent: [current, later], currentIndex: 0 });
+    const request = JSON.parse(body);
+    assert.deepEqual(request.state.current, current);
+    assert.deepEqual(request.state.history, [later]);
+    assert.equal(request.state.telegramDirect, false);
+    assert.equal(decision.reply, true);
+    assert.equal(decision.fallback, undefined);
+  } finally { db.close(); }
+});
+
+test('a filtered current message cannot cause a reply to an older question', async () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    let calls = 0;
+    const jev = new Jev('offline', 'model', new Budget(db, 10_000), async () => { calls++; throw new Error(); });
+    const result = await jev.decide({ ...state, explicit: true, currentIndex: -1 });
+    assert.equal(result.reply, false);
+    assert.equal(calls, 0);
+  } finally { db.close(); }
+});
 const answers = (addressed: number) => Object.fromEntries(['addressed', 'continuation', 'useful', 'intrusive'].map(key => [key, { type: 'noul', noul: key === 'addressed' ? addressed : 0 }]));
 
 test('Jev uses OpenRouter System One with the same account while preserving typed decisions and accounting', async () => {
@@ -119,8 +150,9 @@ test('Jev can decline even an explicit mention and receives the chat context', a
       calls++;
       const body = JSON.parse(String(init?.body));
       assert.equal(url, 'https://openrouter.ai/api/v1/systemone');
-      assert.equal(body.state.explicit, true);
-      assert.deepEqual(body.state.recent, state.recent);
+      assert.equal(body.state.telegramDirect, true);
+      assert.deepEqual(body.state.current, state.recent[0]);
+      assert.deepEqual(body.state.history, []);
       assert.equal(body.model, 'typesafe/jev-1.14');
       return Response.json({ answers: answers(0), usage: { input_tokens: 100 } });
     }, 'openrouter');
