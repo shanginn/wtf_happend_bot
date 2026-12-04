@@ -130,10 +130,14 @@ export class Runtime {
         const storage = await openNodeSqliteStorage(join(this.options.directory, `${createHash('sha256').update(sessionKey).digest('hex')}.sqlite`));
         const registry = createRegistry();
         registry.install(defineExtension({ name: 'chat', sections: [section('personality', () => basePrompt), section('telegram-widgets', () => `${widgetInstructions}\n${widgetChatGuidance(chat)}`)], tools: this.tools(chat, sessionKey) }));
+        const freeOnly = this.options.provider === 'openrouter' && this.options.model === FREE_MODEL;
         const harness = await Harness.open(storage, {
-          models: budgetedModels(this.models, this.options.budget, chat,
-            this.options.provider === 'openrouter' && this.options.model === FREE_MODEL), registry,
-          settings: { stream: { maxRetries: 0, timeoutMs: 90_000 }, retry: { maxRetries: 0 }, toolExecution: 'sequential' },
+          models: budgetedModels(this.models, this.options.budget, chat, freeOnly), registry,
+          settings: {
+            // Pi otherwise tries to summarize the entire archive before our request window applies.
+            ...(freeOnly ? { compaction: { enabled: false } } : {}),
+            stream: { maxRetries: 0, timeoutMs: 90_000 }, retry: { maxRetries: 0 }, toolExecution: 'sequential',
+          },
         }, context);
         // root() only applies initial options when creating a conversation.
         const root = await harness.root(context);

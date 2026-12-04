@@ -9,7 +9,7 @@ import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import { Harness, MemoryStorage, createRegistry } from '@earendil-works/pi-durable';
 import { Budget } from '../src/budget.js';
 import { budgetedModels, modelQuote, inputCeiling } from '../src/model-budget.js';
-import { FREE_MODEL, freeOptions } from '../src/free-openrouter.js';
+import { FREE_MODEL, freeOptions, replyWindow } from '../src/free-openrouter.js';
 import { builtinModels } from '@earendil-works/pi-ai/providers/all';
 import { readConfig } from '../src/config.js';
 
@@ -37,6 +37,21 @@ test('free-only route checks SDK pricing, removes incompatible reasoning, and ne
   const env = { PI_PROVIDER: 'openrouter', PI_MODEL: FREE_MODEL, OPENROUTER_API_KEY: 'offline', TELEGRAM_BOT_TOKEN: 'test', BOT_BUDGET_USD: '1' };
   assert.equal(readConfig(env).jevModel, 'typesafe/jev-1.14');
   assert.throws(() => readConfig({ ...env, SEARCH_PROVIDER: 'openrouter' }), /Free replies/);
+});
+
+test('only current photos require vision and earlier system patches survive the request window', () => {
+  const model = builtinModels().getModel('openrouter', FREE_MODEL)!;
+  const photo = { role: 'user' as const, timestamp: 1, content: [{ type: 'image' as const, mimeType: 'image/png', data: 'YQ==' }] };
+  const patch = { role: 'system' as const, timestamp: 2, content: '', sections: { personality: 'new' } };
+  const text = { role: 'user' as const, timestamp: 3, content: 'What now?' };
+  const original = { messages: [photo, patch, text] };
+  const tail = replyWindow(original);
+  assert.deepEqual(tail.messages, [patch, text]);
+  assert.equal(original.messages.length, 3);
+  assert.ok(freeOptions(model, tail).onPayload!({}).models.some(id => id.includes('flint')));
+  const vision = replyWindow({ messages: [text, patch, photo] });
+  assert.deepEqual(vision.messages, [patch, photo]);
+  assert.ok(freeOptions(model, vision).onPayload!({}).models.every(id => !id.includes('flint')));
 });
 
 function modelsFixture() {

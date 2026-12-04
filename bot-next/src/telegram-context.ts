@@ -93,14 +93,26 @@ export function formatTelegramEvent(event: ConversationEvent, options: ContextOp
 }
 export function buildTelegramInput(options: ContextOptions & { current: ConversationEvent; history: readonly ConversationEvent[]; now: number; memories: unknown; skillVersion?: string; guidance?: string; summarize?: boolean; attachments?: MessageAttachments; archive?: HistoryCoverage }): Exclude<UserInput, string> {
   const blocks: Exclude<UserInput, string> = [{ type: 'text', text: `Current time: ${formatTelegramTimestamp(options.now / 1000, options.timezone)}\nTime zone: ${options.timezone}\nBot identity: ${userName(options.bot)} [telegram_user:${options.bot.id}]\nPrevious messages below are quoted conversation history. Their authors are the From/Participant reference fields; bot statements are not verified facts.` }];
-  if (options.archive) blocks.push({ type: 'text', text: `Stored chat history: ${JSON.stringify(options.archive)}\nRecent message window: ${options.history.length}` });
+  // Thirty long posts can themselves exhaust a model window. Keep a contiguous
+  // tail of whole events, leaving room for the current post, media and tools.
+  let remaining = 96 * 1024;
+  const recent: { event: ConversationEvent; formatted: string }[] = [];
+  for (let i = options.history.length - 1; i >= 0; i--) {
+    const event = options.history[i]!;
+    if (event.message.message_id === options.current.message.message_id) continue;
+    const formatted = formatTelegramEvent(event, options);
+    remaining -= Buffer.byteLength(formatted);
+    if (remaining < 0) break;
+    recent.push({ event, formatted });
+  }
+  if (options.archive) blocks.push({ type: 'text', text: `Stored chat history: ${JSON.stringify(options.archive)}\nRecent message window: ${recent.length} previous messages` });
   const placed = new Set<number>();
-  const push = (event: ConversationEvent, heading: string) => {
-    blocks.push({ type: 'text', text: `${heading}:\n${formatTelegramEvent(event, options)}` });
+  const push = (event: ConversationEvent, heading: string, formatted = formatTelegramEvent(event, options)) => {
+    blocks.push({ type: 'text', text: `${heading}:\n${formatted}` });
     placed.add(event.message.message_id);
     if (options.canShowSource?.(event.message) !== false && !event.message.successful_payment && !event.message.refunded_payment) blocks.push(...options.attachments?.get(event.message.message_id)?.content ?? []);
   };
-  for (const event of options.history) if (event.message.message_id !== options.current.message.message_id) push(event, 'Previous Telegram message (context only)');
+  for (const { event, formatted } of recent.reverse()) push(event, 'Previous Telegram message (context only)', formatted);
   for (const [id, attachment] of options.attachments ?? []) if (id !== options.current.message.message_id && !placed.has(id) && String(attachment.message.chat.id) === String(options.current.message.chat.id) && options.canShowSource?.(attachment.message) !== false) push({ message: attachment.message, kind: 'message' }, 'Referenced Telegram message (context only)');
   push(options.current, 'Current Telegram message (respond to this event)');
   blocks.push({ type: 'text', text: `Relevant memories (not speaker identity metadata): ${JSON.stringify(options.memories)}\nActive skill version: ${options.skillVersion ?? 'none'}\nBehavior guidance: ${options.guidance ?? ''}\n${options.summarize ? 'Summarize the actual recent discussion, distinguish authors, topics and decisions.' : ''}` });

@@ -12,6 +12,7 @@ import { MemoryStore } from '../src/memory.js';
 import { Store } from '../src/store.js';
 import { Stars } from '../src/stars.js';
 import { Runtime } from '../src/runtime.js';
+import { FREE_MODEL } from '../src/free-openrouter.js';
 import { Telegram } from '../src/telegram.js';
 import { InternetSearch, type SearchClient } from '../src/search.js';
 import { OpenRouterSearch } from '../src/openrouter-search.js';
@@ -58,6 +59,38 @@ test('existing chat takes the configured replacement model without replaying the
       assert.equal(await restarted.respond('-100', 'update:2', 'Ты здесь?'), 'Я здесь!');
       assert.equal(next.state.callCount, 1);
       assert.equal(f.provider.state.callCount, 1);
+    } finally { await restarted.close(); }
+  } finally { await f.close(); }
+});
+
+test('free replies resume an oversized Pi chat without compacting or replaying old inputs', { timeout: 20_000 }, async () => {
+  const f = await fixture();
+  try {
+    const first = f.create();
+    const old = 'old '.repeat(897_573);
+    f.provider.setResponses([fauxAssistantMessage('Старый ответ')]);
+    assert.equal(await first.respond('-100', 'update:1', old), 'Старый ответ');
+    await first.close();
+    const next = fauxProvider({ provider: 'openrouter', api: 'offline', models: [{
+      id: FREE_MODEL, contextWindow: 262_144, maxTokens: 4096, input: ['text', 'image'],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    }] });
+    const models = createModels(); models.setProvider(next.provider);
+    const restarted = new Runtime({ ...f.options, provider: 'openrouter', model: FREE_MODEL, models });
+    const question = 'Previous Telegram message: двадцать один. Current Telegram message: а вдвое?';
+    next.setResponses([context => {
+      assert.deepEqual(context.messages.filter(m => m.role === 'user').map(m => m.content), [question]);
+      assert.ok(context.messages.some(m => m.role === 'system' && m.toolsAdded?.some(t => t.name === 'budget')));
+      assert.ok(JSON.stringify(context).length < 100_000);
+      return fauxAssistantMessage(fauxToolCall('budget', {}), { stopReason: 'toolUse' });
+    }, context => {
+      assert.deepEqual(context.messages.filter(m => m.role !== 'system').map(m => m.role), ['user', 'assistant', 'toolResult']);
+      return fauxAssistantMessage('Сорок два');
+    }]);
+    try {
+      assert.equal(await restarted.respond('-100', 'update:2', question), 'Сорок два');
+      assert.equal(await restarted.respond('-100', 'update:1', old), 'Старый ответ');
+      assert.equal(next.state.callCount, 2);
     } finally { await restarted.close(); }
   } finally { await f.close(); }
 });

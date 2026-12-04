@@ -12,6 +12,19 @@ const options = { timezone: 'Asia/Yekaterinburg', bot };
 const message = (id: number, from = nick, text = 'hello'): TelegramMessage => ({ message_id: id, chat, from, date: 1794381617, text });
 const event = (m: TelegramMessage, updateId = 42): ConversationEvent => ({ message: m, updateId, kind: 'message' });
 
+test('long Telegram windows keep whole recent events, the current question and its reply reference', () => {
+  const history = Array.from({ length: 30 }, (_, i) => event(message(i + 1, nick, `post-${i + 1} ` + 'б'.repeat(4000))));
+  const current = event({ ...message(31, dmitry, 'Как это?'), reply_to_message: history[0]!.message });
+  const input = buildTelegramInput({ ...options, history, current, now: Date.now(), memories: [] });
+  const previous = input.flatMap(p => p.type === 'text' && p.text.startsWith('Previous Telegram') ? [p.text] : []);
+  assert.ok(previous.length > 1 && previous.length < 30);
+  assert.ok(Buffer.byteLength(previous.join('')) < 100 * 1024);
+  assert.ok(previous.every(p => p.includes('б'.repeat(4000))));
+  assert.ok(previous.at(-1)!.includes('post-30 '));
+  assert.match(JSON.stringify(input), /Reply to: #1 /);
+  assert.equal(JSON.stringify(input).split('Как это?').length, 2);
+});
+
 test('predecessor format preserves From, message/update IDs, explicit local date and immutable participant reference', () => {
   const view = formatTelegramEvent(event({ ...message(10, dmitry), sender_tag: 'топ пиздабол' }), options);
   for (const expected of ['Telegram update: message', 'Update id: 42', 'Chat: supergroup "ОрХив" (id -100)', 'From: Дмитрий Ж (@dmitry, id 8)', 'Sender kind: user', 'Message id: 10', 'Sent at: 2026-11-11 12:20:17 +05:00', 'Sender tag: топ пиздабол', 'Text:\nhello', 'Participant reference: telegram_user:8']) assert.ok(view.includes(expected), expected);

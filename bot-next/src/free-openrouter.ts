@@ -15,6 +15,15 @@ export function isFreeModel(model: Model<Api>) {
   return model.provider === 'openrouter' && model.id === FREE_MODEL;
 }
 
+/** Each Telegram input already carries a fresh conversation window. Pi stores
+ * overlapping windows, old photos and tool outputs in its durable transcript.
+ * Keep system patches (including tool declarations) and this entire turn only. */
+export function replyWindow(context: Context): Context {
+  const start = context.messages.findLastIndex(message => message.role === 'user');
+  if (start <= 0) return context;
+  return { ...context, messages: context.messages.filter((message, i) => i >= start || message.role === 'system') };
+}
+
 export function freeOptions(model: Model<Api>, context: Context) {
   if (!isFreeModel(model)) return {};
   const vision = context.messages.some(m => Array.isArray(m.content) && m.content.some(p => p.type === 'image'));

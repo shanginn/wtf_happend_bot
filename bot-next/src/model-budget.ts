@@ -3,7 +3,7 @@ import type { Models } from '@earendil-works/pi-ai/models';
 import type { Api, Model, Context, AssistantMessage, AssistantMessageEventStream as Stream } from '@earendil-works/pi-ai';
 import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream';
 import type { Budget } from './budget.js';
-import { freeOptions, isFreeModel } from './free-openrouter.js';
+import { freeOptions, isFreeModel, replyWindow } from './free-openrouter.js';
 
 export const PROBE_INPUT_CEILING = 32768;
 /** Text uses a deliberately loose UTF-8 byte bound plus protocol overhead; images reserve the full window. */
@@ -32,7 +32,8 @@ export function failureMessage(model: Model<Api>, message: string): AssistantMes
 
 /** Intercepts all model requests, including background compaction. Unknown bills remain reserved. */
 export function budgetedModels(models: Models, budget: Budget, chatId: string, freeOnly = false): Models {
-  const wrap = (model: Model<Api>, modelContext: Context, start: () => Stream): Stream => {
+  const wrap = (model: Model<Api>, context: Context, start: (request: Context) => Stream): Stream => {
+    const modelContext = freeOnly ? replyWindow(context) : context;
     const output = new AssistantMessageEventStream();
     const id = `model:${randomUUID()}`;
     if (!model.input.includes('image') && modelContext.messages.some(message => Array.isArray(message.content) && message.content.some(item => item.type === 'image'))) {
@@ -49,7 +50,7 @@ export function budgetedModels(models: Models, budget: Budget, chatId: string, f
     }
     void (async () => {
       try {
-        const input = start();
+        const input = start(modelContext);
         for await (const event of input) {
           if (event.type === 'done' || event.type === 'error') {
             const message = event.type === 'done' ? event.message : event.error;
@@ -70,10 +71,10 @@ export function budgetedModels(models: Models, budget: Budget, chatId: string, f
   };
   return new Proxy(models, {
     get(target, property) {
-      const simple: Models['streamSimple'] = (model, context, options) => wrap(model, context, () =>
-        target.streamSimple(model, context, { ...options, ...freeOptions(model, context), maxTokens: 4096, maxRetries: 0 }));
-      const stream: Models['stream'] = (model, context, options) => wrap(model, context, () =>
-        target.stream(model, context, { ...options, ...freeOptions(model, context), maxTokens: 4096, maxRetries: 0 } as NonNullable<typeof options>));
+      const simple: Models['streamSimple'] = (model, context, options) => wrap(model, context, request =>
+        target.streamSimple(model, request, { ...options, ...freeOptions(model, request), maxTokens: 4096, maxRetries: 0 }));
+      const stream: Models['stream'] = (model, context, options) => wrap(model, context, request =>
+        target.stream(model, request, { ...options, ...freeOptions(model, request), maxTokens: 4096, maxRetries: 0 } as NonNullable<typeof options>));
       if (property === 'streamSimple') return simple;
       if (property === 'completeSimple') return ((...args) => simple(...args).result()) satisfies Models['completeSimple'];
       if (property === 'stream') return stream;
