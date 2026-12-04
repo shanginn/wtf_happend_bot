@@ -26,6 +26,29 @@ test('Jev evaluates the exact edited question once even without a Telegram menti
   } finally { db.close(); }
 });
 
+test('Jev receives the preceding exchange and reply links for an ambiguous follow-up', async () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    const history = [
+      { id: 1, author: { name: 'Анна' }, text: 'Как доехать до озера?' },
+      { id: 2, author: { is_bot: true, username: 'bot' }, replyTo: 1, text: 'По будням ходит автобус.' },
+    ];
+    const current = { id: 3, author: { name: 'Анна' }, text: 'А в выходные?', replyTo: 2 };
+    let body = '';
+    const jev = new Jev('offline', 'model', new Budget(db, 10_000), async (_, init) => {
+      body = String(init?.body);
+      return Response.json({ answers: { ...answers(0.1), continuation: { type: 'noul', noul: 0.95 } }, usage: { input_tokens: 100 } });
+    });
+    const decision = await jev.decide({ ...state, recent: [...history, current], currentIndex: 2 });
+    const request = JSON.parse(body);
+    assert.deepEqual(request.state.history, history);
+    assert.deepEqual(request.state.current, current);
+    assert.equal(request.state.botName, history[1]!.author.username);
+    assert.equal(decision.reply, true);
+    assert.equal(decision.fallback, undefined);
+  } finally { db.close(); }
+});
+
 test('a filtered current message cannot cause a reply to an older question', async () => {
   const db = new DatabaseSync(':memory:');
   try {
